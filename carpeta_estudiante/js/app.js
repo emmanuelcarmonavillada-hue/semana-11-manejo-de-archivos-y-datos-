@@ -3,8 +3,8 @@
   Tema: Manejo de archivos y datos simples; integridad y organizacion de informacion.
 
   INSTRUCCION PARA EL ESTUDIANTE:
-  Este archivo contiene fallas intencionales marcadas con TODO-EXAMEN.
-  Debes diagnosticar, corregir, probar y documentar los cambios.
+  Este archivo contiene la logica del examen. Debes diagnosticar, corregir,
+  probar y documentar los cambios.
 */
 
 let registros = [];
@@ -19,9 +19,11 @@ const diagnosticoArchivos = document.getElementById("diagnosticoArchivos");
 const inventarioLista = document.getElementById("inventarioLista");
 
 const kpiRegistros = document.getElementById("kpiRegistros");
+const kpiValidos = document.getElementById("kpiValidos");
 const kpiTotal = document.getElementById("kpiTotal");
 const kpiPromedio = document.getElementById("kpiPromedio");
 const kpiAlertas = document.getElementById("kpiAlertas");
+const kpiProductos = document.getElementById("kpiProductos");
 
 document.addEventListener("DOMContentLoaded", () => {
   cargarDesdeLocalStorage();
@@ -31,7 +33,7 @@ document.addEventListener("DOMContentLoaded", () => {
 form.addEventListener("submit", (event) => {
   event.preventDefault();
 
-  const registro = obtenerDatosFormulario();
+  const registro = normalizarRegistro(obtenerDatosFormulario());
   const validacion = validarRegistro(registro);
 
   if (!validacion.ok) {
@@ -43,7 +45,10 @@ form.addEventListener("submit", (event) => {
   guardarEnLocalStorage();
   limpiarFormulario();
   renderizarTodo();
-  mostrarMensaje("Registro guardado correctamente.", "ok");
+  mostrarMensaje(
+    validacion.tipo === "warning" ? validacion.mensaje : "Registro guardado correctamente.",
+    validacion.tipo === "warning" ? "warning" : "ok"
+  );
 });
 
 document.getElementById("btnCargarCSV").addEventListener("click", cargarCSV);
@@ -61,36 +66,93 @@ function obtenerDatosFormulario() {
   };
 }
 
-function validarRegistro(registro) {
-  // TODO-EXAMEN 1:
-  // Esta funcion valida muy poco. Debes mejorarla.
-  // Requisitos: campos vacios, cantidad numerica, cantidad negativa,
-  // unidad obligatoria, responsable obligatorio y duplicados por fecha + producto.
-
-  if (registro.producto === "") {
-    return { ok: false, mensaje: "El producto es obligatorio." };
-  }
-
-  // Falla intencional: no valida fecha, unidad, responsable ni duplicados.
-  // Falla intencional: permite texto como cantidad y cantidades negativas.
-
-  return { ok: true, mensaje: "Registro valido." };
+function normalizarTexto(valor) {
+  return String(valor ?? "").trim();
 }
 
-function clasificarRegistro(registro) {
-  // TODO-EXAMEN 2:
-  // Clasifica cada registro segun su integridad.
-  // Debe retornar: "ok", "warning" o "error".
-  // Regla sugerida:
-  // - error: cantidad no numerica, negativa o campos incompletos.
-  // - warning: cantidad igual a 0 o mayor a 1000.
-  // - ok: registro coherente.
-
-  if (registro.cantidad == 0) {
-    return "warning";
+function parseCantidad(valor) {
+  const texto = normalizarTexto(valor).replace(",", ".");
+  if (texto === "") {
+    return NaN;
   }
 
-  return "ok";
+  const numero = Number(texto);
+  return Number.isFinite(numero) ? numero : NaN;
+}
+
+function normalizarRegistro(registro) {
+  const cantidadTexto = normalizarTexto(registro.cantidad);
+  const cantidadNumero = parseCantidad(cantidadTexto);
+
+  return {
+    fecha: normalizarTexto(registro.fecha),
+    producto: normalizarTexto(registro.producto),
+    cantidad: cantidadTexto,
+    cantidadNumero,
+    unidad: normalizarTexto(registro.unidad),
+    responsable: normalizarTexto(registro.responsable)
+  };
+}
+
+function esDuplicado(registro, indiceActual = -1, lista = registros) {
+  const fecha = normalizarTexto(registro.fecha);
+  const producto = normalizarTexto(registro.producto).toLowerCase();
+
+  return lista.some((item, indice) => {
+    if (indiceActual >= 0 && indice >= indiceActual) {
+      return false;
+    }
+
+    return normalizarTexto(item.fecha) === fecha
+      && normalizarTexto(item.producto).toLowerCase() === producto;
+  });
+}
+
+function evaluarRegistro(registro, indiceActual = -1, lista = registros) {
+  if (
+    !normalizarTexto(registro.fecha)
+    || !normalizarTexto(registro.producto)
+    || !normalizarTexto(registro.cantidad)
+    || !normalizarTexto(registro.unidad)
+    || !normalizarTexto(registro.responsable)
+  ) {
+    return { estado: "error", mensaje: "Todos los campos son obligatorios." };
+  }
+
+  const cantidad = Number.isFinite(registro.cantidadNumero)
+    ? registro.cantidadNumero
+    : parseCantidad(registro.cantidad);
+
+  if (!Number.isFinite(cantidad)) {
+    return { estado: "error", mensaje: "La cantidad debe ser numerica." };
+  }
+
+  if (cantidad < 0) {
+    return { estado: "error", mensaje: "La cantidad no puede ser negativa." };
+  }
+
+  if (esDuplicado(registro, indiceActual, lista)) {
+    return { estado: "error", mensaje: "Ya existe un registro con la misma fecha y producto." };
+  }
+
+  if (cantidad === 0 || cantidad > 1000) {
+    return { estado: "warning", mensaje: "El registro es valido, pero la cantidad requiere revision." };
+  }
+
+  return { estado: "ok", mensaje: "Registro coherente." };
+}
+
+function validarRegistro(registro) {
+  const evaluacion = evaluarRegistro(registro);
+  if (evaluacion.estado === "error") {
+    return { ok: false, tipo: "error", mensaje: evaluacion.mensaje };
+  }
+
+  return { ok: true, tipo: evaluacion.estado, mensaje: evaluacion.mensaje };
+}
+
+function clasificarRegistro(registro, indiceActual = -1, lista = registros) {
+  return evaluarRegistro(registro, indiceActual, lista).estado;
 }
 
 function renderizarTodo() {
@@ -107,8 +169,8 @@ function renderizarTabla() {
     return;
   }
 
-  registros.forEach((registro) => {
-    const estado = clasificarRegistro(registro);
+  registros.forEach((registro, indice) => {
+    const estado = clasificarRegistro(registro, indice, registros);
     const fila = document.createElement("tr");
 
     fila.innerHTML = `
@@ -124,32 +186,65 @@ function renderizarTabla() {
   });
 }
 
+function obtenerResumenRegistros() {
+  const clasificados = registros.map((registro, indice) => ({
+    registro,
+    indice,
+    estado: clasificarRegistro(registro, indice, registros)
+  }));
+
+  const registrosValidos = clasificados.filter((item) => item.estado !== "error");
+  const registrosConAlerta = clasificados.filter((item) => item.estado !== "ok");
+  const totalProduccion = registrosValidos.reduce((acumulado, item) => {
+    const cantidad = Number.isFinite(item.registro.cantidadNumero)
+      ? item.registro.cantidadNumero
+      : parseCantidad(item.registro.cantidad);
+    return Number.isFinite(cantidad) ? acumulado + cantidad : acumulado;
+  }, 0);
+  const promedioProduccion = registrosValidos.length > 0
+    ? totalProduccion / registrosValidos.length
+    : 0;
+  const productosDiferentes = new Set(
+    registrosValidos
+      .map((item) => normalizarTexto(item.registro.producto).toLowerCase())
+      .filter((producto) => producto !== "")
+  ).size;
+
+  return {
+    clasificados,
+    registrosValidos: registrosValidos.length,
+    registrosConAlerta: registrosConAlerta.length,
+    totalProduccion,
+    promedioProduccion,
+    productosDiferentes
+  };
+}
+
 function renderizarKPIs() {
-  // TODO-EXAMEN 3:
-  // El calculo del total esta mal porque puede concatenar textos.
-  // Convierte cantidad a numero y suma solo registros validos.
-
-  const total = registros.reduce((acumulado, item) => acumulado + item.cantidad, 0);
-  const promedio = registros.length > 0 ? total / registros.length : 0;
-  const alertas = registros.filter((item) => clasificarRegistro(item) !== "ok").length;
-
+  const resumen = obtenerResumenRegistros();
   kpiRegistros.textContent = registros.length;
-  kpiTotal.textContent = total;
-  kpiPromedio.textContent = promedio.toFixed ? promedio.toFixed(2) : promedio;
-  kpiAlertas.textContent = alertas;
+  kpiValidos.textContent = resumen.registrosValidos;
+  kpiTotal.textContent = resumen.totalProduccion.toFixed(2);
+  kpiPromedio.textContent = resumen.promedioProduccion.toFixed(2);
+  kpiAlertas.textContent = resumen.registrosConAlerta;
+  kpiProductos.textContent = resumen.productosDiferentes;
 }
 
 async function cargarCSV() {
   try {
     const respuesta = await fetch("data/produccion_base.csv");
-    const texto = await respuesta.text();
+    if (!respuesta.ok) {
+      throw new Error(`No fue posible leer el CSV (${respuesta.status}).`);
+    }
 
-    const nuevosRegistros = convertirCSV(texto);
+    const texto = await respuesta.text();
+    const nuevosRegistros = convertirCSV(texto).map(normalizarRegistro);
     registros = registros.concat(nuevosRegistros);
 
     guardarEnLocalStorage();
     renderizarTodo();
-    diagnosticoArchivos.textContent = "CSV cargado. Revisa si los registros importados mantienen integridad.";
+    const resumen = obtenerResumenRegistros();
+    diagnosticoArchivos.textContent = `CSV cargado. Registros totales: ${resumen.clasificados.length}. Alertas detectadas: ${resumen.registrosConAlerta}.`;
     diagnosticoArchivos.className = "message warning";
   } catch (error) {
     diagnosticoArchivos.textContent = "No fue posible cargar el CSV. Revisa la ruta del archivo o usa Live Server.";
@@ -159,20 +254,20 @@ async function cargarCSV() {
 }
 
 function convertirCSV(texto) {
-  // TODO-EXAMEN 4:
-  // Esta conversion es incompleta. Debe ignorar encabezado, separar columnas,
-  // limpiar espacios y construir objetos con fecha, producto, cantidad, unidad, responsable.
+  const lineas = texto
+    .split(/\r?\n/)
+    .map((linea) => linea.trim())
+    .filter((linea) => linea !== "");
+  const filas = lineas.slice(1);
 
-  const lineas = texto.split("\n");
-
-  return lineas.map((linea) => {
-    const columnas = linea.split(",");
+  return filas.map((linea) => {
+    const columnas = linea.split(",").map((columna) => columna.trim());
     return {
-      fecha: columnas[0],
-      producto: columnas[1],
-      cantidad: columnas[2],
-      unidad: columnas[3],
-      responsable: columnas[4]
+      fecha: columnas[0] ?? "",
+      producto: columnas[1] ?? "",
+      cantidad: columnas[2] ?? "",
+      unidad: columnas[3] ?? "",
+      responsable: columnas[4] ?? ""
     };
   });
 }
@@ -180,15 +275,55 @@ function convertirCSV(texto) {
 async function cargarJSON() {
   try {
     const respuesta = await fetch("data/inventario_base.json");
-    inventario = await respuesta.json();
+    if (!respuesta.ok) {
+      throw new Error(`No fue posible leer el JSON (${respuesta.status}).`);
+    }
+
+    const datos = await respuesta.json();
+    const lista = Array.isArray(datos) ? datos : Array.isArray(datos.inventario) ? datos.inventario : [];
+    inventario = lista.map(normalizarInventarioItem);
     renderizarInventario();
-    diagnosticoArchivos.textContent = "JSON de inventario cargado. Revisa integridad de stock.";
+    diagnosticoArchivos.textContent = "JSON de inventario cargado. Revisa integridad de stock y unidades.";
     diagnosticoArchivos.className = "message warning";
   } catch (error) {
     diagnosticoArchivos.textContent = "No fue posible cargar el JSON. Revisa la ruta o ejecuta con Live Server.";
     diagnosticoArchivos.className = "message error";
     console.error(error);
   }
+}
+
+function normalizarInventarioItem(item) {
+  const stockNumero = parseCantidad(item.stock);
+
+  return {
+    codigo: normalizarTexto(item.codigo),
+    nombre: normalizarTexto(item.nombre),
+    stock: normalizarTexto(item.stock),
+    stockNumero,
+    unidad: normalizarTexto(item.unidad)
+  };
+}
+
+function evaluarInventarioItem(item) {
+  if (!normalizarTexto(item.codigo) || !normalizarTexto(item.nombre) || !normalizarTexto(item.unidad)) {
+    return { estado: "error", mensaje: "El inventario tiene campos obligatorios incompletos." };
+  }
+
+  const stock = Number.isFinite(item.stockNumero) ? item.stockNumero : parseCantidad(item.stock);
+
+  if (!Number.isFinite(stock)) {
+    return { estado: "error", mensaje: "El stock debe ser numerico." };
+  }
+
+  if (stock < 0) {
+    return { estado: "error", mensaje: "El stock no puede ser negativo." };
+  }
+
+  if (stock === 0) {
+    return { estado: "warning", mensaje: "Stock en cero: revisar reposicion." };
+  }
+
+  return { estado: "ok", mensaje: "Inventario correcto." };
 }
 
 function renderizarInventario() {
@@ -202,10 +337,7 @@ function renderizarInventario() {
   inventarioLista.innerHTML = "";
 
   inventario.forEach((item) => {
-    // TODO-EXAMEN 5:
-    // Debe marcar como error el stock negativo y como advertencia el stock igual a cero.
-    // Actualmente todos se muestran como correctos.
-    const estado = "ok";
+    const estado = evaluarInventarioItem(item).estado;
 
     const card = document.createElement("div");
     card.className = "inventory-item";
@@ -224,13 +356,16 @@ function guardarEnLocalStorage() {
 }
 
 function cargarDesdeLocalStorage() {
-  // TODO-EXAMEN 6:
-  // Revisa si esta funcion protege contra JSON dañado.
-  // Debe usar try/catch para evitar que la aplicacion se rompa.
-
-  const datos = localStorage.getItem(STORAGE_KEY);
-  if (datos) {
-    registros = JSON.parse(datos);
+  try {
+    const datos = localStorage.getItem(STORAGE_KEY);
+    if (datos) {
+      const guardados = JSON.parse(datos);
+      registros = Array.isArray(guardados) ? guardados.map(normalizarRegistro) : [];
+    }
+  } catch (error) {
+    registros = [];
+    localStorage.removeItem(STORAGE_KEY);
+    console.warn("Se detectaron datos locales corruptos y se reiniciaron.", error);
   }
 }
 
@@ -247,12 +382,28 @@ function limpiarDatos() {
 }
 
 function exportarReporte() {
-  // TODO-EXAMEN 7:
-  // El reporte exportado esta incompleto.
-  // Debe incluir registros, resumen, alertas y fecha de generacion.
+  const resumen = obtenerResumenRegistros();
+  const alertas = resumen.clasificados
+    .filter((item) => item.estado !== "ok")
+    .map((item) => ({
+      fecha: item.registro.fecha,
+      producto: item.registro.producto,
+      estado: item.estado,
+      detalle: evaluarRegistro(item.registro, item.indice, registros).mensaje
+    }));
 
   const reporte = {
-    registros: registros
+    fechaGeneracion: new Date().toISOString(),
+    registros: registros,
+    resumen: {
+      totalRegistros: resumen.clasificados.length,
+      registrosValidos: resumen.registrosValidos,
+      registrosConAlerta: resumen.registrosConAlerta,
+      totalProduccion: Number(resumen.totalProduccion.toFixed(2)),
+      promedioProduccion: Number(resumen.promedioProduccion.toFixed(2)),
+      productosDiferentes: resumen.productosDiferentes
+    },
+    alertas
   };
 
   const blob = new Blob([JSON.stringify(reporte, null, 2)], { type: "application/json" });

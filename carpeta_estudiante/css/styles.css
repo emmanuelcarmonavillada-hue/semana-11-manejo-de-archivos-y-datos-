@@ -108,7 +108,11 @@ code { background: #eef5f0; padding: 2px 5px; border-radius: 6px; }
 .message.warning { color: var(--warning); background: #fff6df; border-color: #f0d793; }
 .message.error { color: var(--danger); background: #fdecec; border-color: #f4b6b6; }
 
-.cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 14px;
+}
 .cards article {
   padding: 18px;
   border-radius: 18px;
